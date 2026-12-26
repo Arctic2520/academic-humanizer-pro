@@ -24,6 +24,19 @@
 python -B -X utf8 scripts/align.py map 原稿.docx AIGC报告.pdf 查重标红.docx -o 定位.json --html 复核.html
 ```
 
+### 文件只叫 A 和 B 时
+
+有些 Word 只在正文上色，没有报告标题或数值。先按用户说明、原文件名或对应报告图例核实类型。若已确认第一份报告是 AIGC、第二份是查重，可不改文件名，按下面的方法同时定位。编号从报告 1 开始，不算原稿。
+
+```sh
+python -B -X utf8 scripts/align.py map 原稿.docx A.docx B.docx --report-kind 1=aigc --report-kind 2=similarity -o 定位.json --html 复核.html
+python -B -X utf8 scripts/align.py apply 原稿.docx A.docx B.docx --report-kind 1=aigc --report-kind 2=similarity --only-kind aigc --plan 修改.json -o 修改稿.docx --html 对照.html
+```
+
+第二条命令在完成第 3、4 步的复核与修改计划后使用。定位和写回必须保留相同顺序与类型声明。只有一份类型不明时只指定那一份。指定类型与已识别的标记或总体指标冲突时会停止。不要对整包 ZIP 指定单一类型，也不要把多份不明报告统一设为同一种。若没有可核对的依据，保留“类型待确认”并先展示定位结果。
+
+### 阅读定位结果
+
 - 先读 `warnings`。`metrics` 把总体候选、局部、来源和分项分开。数字是报告所示，不是本工具计算的生成比例。标记所在文件和页码比颜色更重要。**不按红色字数重新算 AI 率**，不从某段概率推算全文。
 - 不同检测的含义不能通用：如知网样例的“显著”和“疑似”计入方式不同，维普样例的“风险值”不是“片段占比”，万方的“排除参考文献”不是总相似比，PaperPass 的加权和未加权值可同时存在。按 [平台样例与边界](report-formats.md) 核对，不把样例阈值推到其他版本。
 - `--kind aigc` 或 `--kind similarity` 会筛选类型，并给类型不明的标记指定含义。只有在标题、图例或用户已证实类型时使用；不要对混合未知报告一起强指定。只改一份时单独传它。报告标题、作者、检测时间、版本不符要先说明。

@@ -66,6 +66,8 @@ python -B -X utf8 scripts/align.py apply examples/manuscript.txt examples/AIGC�
 
 处理真实稿件时请将输入、清单和输出放在仓库之外。HTML 和 JSON 可能含有完整原句。
 
+若 Word 报告的文件名只有 A、B，正文也没有报告类型，可在核实两份报告的图例后按顺序声明。第一份为 AIGC、第二份为查重时，给定位和写回两条命令都加上 `--report-kind 1=aigc --report-kind 2=similarity`。与内容冲突时程序会停止。详见[无类型标签的报告](references/review.md)。
+
 </details>
 
 ## 支持范围

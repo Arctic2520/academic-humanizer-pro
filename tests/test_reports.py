@@ -98,6 +98,44 @@ class ReportTests(unittest.TestCase):
         changed=align.make_audit(source,paths[::-1])[0]
         self.assertNotEqual(changed['audit_sha256'],audit['audit_sha256'])
 
+    def test_untitled_word_reports_are_bound_to_declared_roles(self):
+        sentences = ['实验人员先记录了相机的触发时刻。', '系统随后测量两帧之间的像素位移。']
+        source = self.file('原稿.txt', '\n'.join(sentences))
+        paths = []
+        for label, sentence in zip(['A', 'B'], sentences):
+            document = Document()
+            document.add_paragraph().add_run(sentence).font.color.rgb = RGBColor(195, 0, 0)
+            path = self.base / (label + '.docx')
+            document.save(path)
+            paths.append(path)
+        unknown = align.make_audit(source, paths)[0]
+        self.assertEqual([row['kind'] for row in unknown['marks']], ['unknown', 'unknown'])
+        with self.assertRaisesRegex(ValueError, '分别指定'):
+            align.make_audit(source, paths, 'aigc')
+        roles = ['1=aigc', '2=similarity']
+        audit, raw, paras, tree = align.make_audit(source, paths, report_kinds=roles)
+        self.assertEqual([row['kind'] for row in audit['marks']], ['aigc', 'similarity'])
+        self.assertIn('已指定为 查重', review_page.render(audit).decode())
+        revised = '实验人员先记录相机的触发时刻。'
+        plan = {'audit_sha256': audit['audit_sha256'], 'edits': [
+            {'id': 'M0001', 'before': sentences[0], 'after': revised}]}
+        text, _ = align.revise(audit, raw, paras, tree, plan, ['red'], [], 'aigc')
+        self.assertEqual(text.decode().splitlines(), [revised, sentences[1]])
+        other = align.make_audit(source, paths, report_kinds=['1=similarity', '2=aigc'])[0]
+        with self.assertRaisesRegex(ValueError, '清单不匹配'):
+            align.revise(other, raw, paras, tree, plan, ['red'], [])
+
+    def test_role_declarations_reject_ambiguous_or_inconsistent_inputs(self):
+        path = self.file('A.html', 'AI特征值：21%<p style="color:red">实验条件没有改变。</p>')
+        source = self.file('source.txt', '实验条件没有改变。')
+        for declaration in [['0=aigc'], ['2=aigc'], ['1=aigc', '1=aigc'], ['1=other'], ['1=similarity']]:
+            with self.subTest(declaration=declaration), self.assertRaises(ValueError):
+                align.make_audit(source, [path], report_kinds=declaration)
+        with self.assertRaises(ValueError):
+            align.report_roles([self.base/'包.zip'], ['1=aigc'], 'auto')
+        with self.assertRaises(ValueError):
+            align.report_roles([path], ['1=aigc'], 'aigc')
+
     def test_cross_report_overlap_is_protected(self):
         before = '仪器在整个实验过程中保持相同的采样频率。'
         source = self.file('source.txt', before)

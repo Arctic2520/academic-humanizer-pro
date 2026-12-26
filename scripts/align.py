@@ -117,7 +117,25 @@ def merge_lines(rows, paragraphs):
     return joined
 
 
-def make_audit(source, paths, kind='auto'):
+def report_roles(paths, declarations, kind):
+    roles = {}
+    if declarations and kind != 'auto':
+        raise ValueError('--report-kind 不能与全局 --kind 同用')
+    for declaration in declarations or ():
+        match = re.fullmatch(r'([1-8])=(aigc|similarity)', declaration)
+        if not match:
+            raise ValueError('--report-kind 格式为 1=aigc 或 2=similarity，编号从第一份报告起算')
+        number, role = int(match[1]), match[2]
+        if number > len(paths) or number in roles:
+            raise ValueError(f'报告序号 {number} 超出范围或已重复指定')
+        if paths[number-1].suffix.lower() == '.zip':
+            raise ValueError('ZIP 可能包含多类报告，请先单独提供需要指定类型的报告文件')
+        roles[number] = role
+    return roles
+
+
+def make_audit(source, paths, kind='auto', report_kinds=None):
+    roles = report_roles(paths, report_kinds, kind)
     raw = source.read_bytes()
     paragraphs, tree = manuscript.load(raw, source.suffix.lower())
     index = source_index(paragraphs)
@@ -129,6 +147,25 @@ def make_audit(source, paths, kind='auto'):
         reports.append({'name':path.name, 'sha256':digest})
         summary = report_reader.read_report(path)
         entries, notes = markings.extract(path, summary['candidates'])
+        if position in roles:
+            role = roles[position]
+            observed = {entry['kind'] for entry in entries} - {'unknown'}
+            observed.update(item['type'] for item in summary['candidates'] if item['scope'] == '总体候选')
+            if observed - {role}:
+                raise ValueError(f'R{position} 的指定类型与已有标记或总体指标冲突，请核对原报告')
+            reports[-1]['declared_kind'] = role
+            for entry in entries:
+                if entry['kind'] == 'unknown':
+                    entry['kind'] = role
+        elif any(entry['kind'] == 'unknown' for entry in entries):
+            if kind != 'auto' and path.suffix.lower() == '.zip':
+                raise ValueError('ZIP 内有未确认的标记类型，请单独提供文档，不要为整包指定 --kind')
+            if kind != 'auto' and len(paths) > 1:
+                raise ValueError('多份报告含未确认的类型，请使用 --report-kind 分别指定，不要统一设置 --kind')
+            if kind == 'auto':
+                hint = ('请单独提供需指定类型的文档' if path.suffix.lower() == '.zip'
+                        else f'核对图例后可用 --report-kind {position}=aigc 或 {position}=similarity')
+                notes.append(f'有标记类型待核对。{hint}。')
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError('读取过程中报告发生变化，请重试')
         warnings.extend(f'R{position} · {warning}' for warning in summary['warnings']+notes)
@@ -262,6 +299,8 @@ def main():
     parser.add_argument('source', type=Path)
     parser.add_argument('reports', type=Path, nargs='+')
     parser.add_argument('--kind', choices=KINDS, default='auto', help='限定类型，同时为无类型标色指定含义')
+    parser.add_argument('--report-kind', action='append', metavar='N=TYPE',
+                        help='按传入顺序声明单份报告类型，如 1=aigc、2=similarity，可重复')
     parser.add_argument('--plan', type=Path)
     parser.add_argument('--only-kind', choices=['aigc','similarity'], help='仅准写回已识别的指定报告类型')
     parser.add_argument('--color', choices=['red','orange','yellow','purple'], action='append', help='允许修改的颜色，默认仅 red')
@@ -281,7 +320,7 @@ def main():
             raise ValueError(f'文件已存在或目录无效：{path}')
     if len(args.reports) > 8 or any(path.stat().st_size > report_reader.MAX_BYTES for path in args.reports):
         raise ValueError('单批最多 8 份报告，每份不超过 32 MiB')
-    audit, raw, paragraphs, tree = make_audit(args.source,args.reports,args.kind)
+    audit, raw, paragraphs, tree = make_audit(args.source,args.reports,args.kind,args.report_kind)
     html = None
     if mapping:
         result = json.dumps(audit, ensure_ascii=False, indent=2).encode('utf-8')

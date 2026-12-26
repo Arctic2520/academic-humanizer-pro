@@ -84,7 +84,8 @@ def render(audit):
     parts.extend(f'<div><strong>{number}</strong><small>{label}</small></div>' for number,label in stats)
     parts.append('</div>')
     for index, report in enumerate(audit['reports'], 1):
-        parts.append(f'<p><small>R{index}　{escape(report["name"])}</small></p>')
+        role = f' · 已指定为 {KIND[report["declared_kind"]]}' if report.get('declared_kind') else ''
+        parts.append(f'<p><small>R{index}　{escape(report["name"])}{role}</small></p>')
     if audit['warnings']:
         parts.append('<div class="alert">' + ''.join(f'<p>{escape(note)}</p>' for note in audit['warnings']) + '</div>')
     if audit['metrics']:
