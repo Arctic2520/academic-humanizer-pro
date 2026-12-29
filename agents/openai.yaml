@@ -1,4 +1,4 @@
 interface:
   display_name: "中文学术写作优化"
-  short_description: "把 AIGC 与查重报告定位到中文原稿，逐处核对标红，保留数据、引文和格式"
-  default_prompt: "请用 $academic-humanizer-pro 优化原稿，有报告时优先核对标红，保留数据和引文，给我副本和修改对照。"
+  short_description: "从材料起草或直接深改初稿，检查模板化表达、文内重复和来源重合，保留数据与引用"
+  default_prompt: "请用 $academic-humanizer-pro 根据材料起草或优化全文，不等标红，检查重复论述与引用，保留数据和原意，交付成稿和简明对照。"

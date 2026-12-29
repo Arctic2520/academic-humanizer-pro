@@ -25,6 +25,7 @@ out/
 !examples/查重演示.html
 *.png
 !examples/preview.png
+!examples/draft-preview.png
 *.jpeg
 *.jpg
 *.webp
