@@ -1,4 +1,4 @@
 interface:
   display_name: "中文学术写作优化"
-  short_description: "从材料起草或直接深改初稿，检查模板化表达、文内重复和来源重合，保留数据与引用"
+  short_description: "从材料起草或深改初稿，核对重复论述、数据和引用，可分平台对照实测结果"
   default_prompt: "请用 $academic-humanizer-pro 根据材料起草或优化全文，不等标红，检查重复论述与引用，保留数据和原意，交付成稿和简明对照。"

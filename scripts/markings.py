@@ -118,19 +118,37 @@ class MarkHTML(HTMLParser):
         self.buffer = []
         self.marker = None
         self.line = 1
+        self.visible = []
+        self.length = 0
+        self.pending = []
         for selector, body in re.findall(r'(?:^|})\s*\.([\w-]+)\s*\{([^{}]{1,1000})(?=})', styles):
             self.classes[selector] = style_color(body)
 
     def flush(self):
-        text = ''.join(self.buffer).strip()
+        raw = ''.join(self.buffer)
+        text = raw.strip()
         if text and self.marker:
-            self.items.append(evidence(text, *self.marker, line=self.line))
+            row = evidence(text, *self.marker, line=self.line)
+            self.items.append(row)
+            start = self.length - len(raw.lstrip())
+            self.pending.append((row, start, start+len(text)))
         self.buffer.clear()
         self.marker = None
 
+    def close_block(self):
+        self.flush()
+        if self.pending:
+            text = ''.join(self.visible)
+            for row, left, right in self.pending:
+                row['report_left'] = text[max(0,left-40):left]
+                row['report_right'] = text[right:right+40]
+        self.pending.clear()
+        self.visible.clear()
+        self.length = 0
+
     def handle_starttag(self, tag, attrs):
         if tag in self.blocks:
-            self.flush()
+            self.close_block()
         if tag in self.void:
             return
         attributes = dict(attrs)
@@ -158,7 +176,7 @@ class MarkHTML(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag in self.blocks:
-            self.flush()
+            self.close_block()
         for index in range(len(self.stack)-1, -1, -1):
             if self.stack[index][0] == tag:
                 del self.stack[index:]
@@ -168,6 +186,9 @@ class MarkHTML(HTMLParser):
         marker = self.stack[-1][1] if self.stack else None
         if marker != self.marker:
             self.flush()
+        if marker is not False:
+            self.visible.append(data)
+            self.length += len(data)
         if marker:
             if not self.buffer:
                 self.line = self.getpos()[0]
@@ -181,7 +202,7 @@ def html_marks(raw):
     parser = MarkHTML(styles)
     parser.feed(markup)
     parser.close()
-    parser.flush()
+    parser.close_block()
     structured = [item for item in parser.items if item['method'] in {'HTML span-ai','HTML span-mixed'}]
     yield from structured or parser.items
 
@@ -274,8 +295,8 @@ def detect_kind(name, header):
     if hint in {'standard_report', 'standard_report_ai'}:
         return 'aigc' if hint.endswith('_ai') else 'similarity'
     for value in [hint, header]:
-        ai = re.search(r'AIGC|AI特征值|疑似AI生成|AI检测', value, re.I)
-        similar = re.search(r'查重|文字复制比|文本复制检测|相似性检测|相似度报告|总相似比', value)
+        ai = re.search(r'AIGC|AI特征值|疑似AI生成|AI检测|Isgen·AI生成概率|朱雀·', value, re.I)
+        similar = re.search(r'查重|文字复制比|文本复制检测|相似性检测|相似度报告|总相似比|互联网匹配率', value)
         if ai or similar:
             return 'unknown' if ai and similar else 'aigc' if ai else 'similarity'
     return 'unknown'

@@ -13,14 +13,13 @@ import zipfile
 import draft_match
 import manuscript
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 TEXT = {".txt", ".md", ".markdown", ".docx"}
 LOCAL_ONLY = {"混合格式", "校对或分页标记"}
 MAX_CHARS = 400_000
-EXTRA_UNITS = re.compile(
-    r"(?<![\d.])\d+(?:\.\d+)?\s*(?:小时|分钟|毫秒|平方米|千米|厘米|毫米|千克|摄氏度|种类|分贝|公顷|公升|毫升|"
-    r"[张把个只台人次件间页行项份条辆家本组名位篇年月日天克米秒种户所批片套例班轮节处幅座支棵箱层架颗枚笔门段楼校章题场升])"
-)
+SECTION = re.compile(r"^[一二三四五六七八九十百]{1,4}、\s*([^\s，,。；;：:！!？?]{2,20})$")
+ABSTRACT = re.compile(r"^(?:摘\s*要|【摘\s*要】)(?:[：:\s]|$)")
+DIVISION = re.compile(r"除以|相除|作分母|为分母|的比值|之比")
 GENERAL = re.compile(
     r"(?:大量|相关|已有|既有|诸多|国内外|现有|多项|有)研究(?:均|普遍)?(?:表明|显示|指出|发现|认为)|(?:学者|专家)们?普遍认为|有学者指出"
 )
@@ -103,10 +102,14 @@ def paragraphs(raw, suffix, first_line="auto"):
     styles = word_styles(raw) if tree is not None else {}
     if suffix in {".txt", ".md", ".markdown"} and parts and not parts[0].skip:
         first = parts[0].text.strip()
+        next_text = next((p.text.strip() for p in parts[1:] if p.text.strip()), "")
+        academic_title = ABSTRACT.match(next_text) and re.fullmatch(
+            r"[\u3400-\u9fffA-Za-z0-9（）()、· \-—，,：:《》]{4,65}[？?]?", first
+        )
         inferred = (
             len(parts) >= 3
             and not parts[1].text.strip()
-            and re.fullmatch(r"[\u3400-\u9fffA-Za-z0-9（）()、· \-—]{4,40}", first)
+            and (academic_title or re.fullmatch(r"[\u3400-\u9fffA-Za-z0-9（）()、· \-—]{4,40}", first))
             and any(len(part.text.strip()) >= 14 and not part.skip for part in parts[2:])
         )
         if first_line == "title" or (first_line == "auto" and inferred):
@@ -119,6 +122,27 @@ def paragraphs(raw, suffix, first_line="auto"):
         if closing:
             for part in parts[: closing + 1]:
                 part.skip = "文档元数据"
+    if tree is None:
+        # Require several isolated section labels followed by prose. Do not discard ordinary lists.
+        headers = []
+        for i, part in enumerate(parts):
+            if part.skip:
+                continue
+            line = part.text.strip()
+            if re.match(r"^关键词[ \t　]+", line) and not re.search(r"[。！？]", line):
+                if re.search(r"[、，,；;　]|\s{2,}", line[3:].strip()):
+                    part.skip = "标题、题注或结构行"
+            if not i or parts[i - 1].text.strip() or not SECTION.fullmatch(line):
+                continue
+            following = next((p for p in parts[i + 1 : i + 4] if p.text.strip()), None)
+            if following and not following.skip and len(following.text.strip()) >= 24:
+                headers.append(part)
+        if len(headers) >= 2 and any(
+            re.search(r"引言|背景|文献|方法|材料|结果|讨论|结论|研究设计|问题的提出|研究对象", p.text)
+            for p in headers
+        ):
+            for header in headers:
+                header.skip = "标题、题注或结构行"
     rows = []
     section = ""
     for number, part in enumerate(parts, 1):
@@ -237,12 +261,73 @@ def inputs(source, paths, options):
 def style_checks(rows):
     recurring = defaultdict(list)
     hits = []
+    method_divisions = []
+    title = next((r["text"] for r in rows if not r["included"] and r["id"] == 1), "")
     for row in rows:
         if not row["included"]:
             continue
         number, text = row["id"], row["text"]
         prose = draft_match.QUOTED.sub(" ", text).strip()
         checks = manuscript.signals(prose)
+        if (
+            ABSTRACT.match(prose)
+            and re.search(r"如何|何以|能否|是否|[？?]", title)
+            and re.search(r"[？?]", re.split(r"[。！]", prose, maxsplit=1)[0])
+        ):
+            checks.append("标题已提问，摘要开头也在提问。若问题相同，可直接报告对象、条件与发现。")
+        if re.search(
+            r"回到(?:开头|引言|前文|上文|前面|上述)的?(?:假设|例子|例证|案例|情形|情境)", prose
+        ):
+            checks.append("再次举例。若只重述前文，可改写本例能排除或仍不能判断的解释。")
+        if (
+            re.search(r"讨论|结论|结语|小结", row["section"])
+            and len(
+                set(
+                    re.findall(
+                        r"综上所述|总而言之|由此可见|需要指出的是|值得注意的是|不难发现|因此|总的来说",
+                        prose,
+                    )
+                )
+            )
+            >= 2
+        ):
+            checks.append(
+                "结尾多次提示读者。检查哪一句回答了问题、哪一句补充限制，不要删掉反例或证据条件。"
+            )
+        if (
+            re.search(r"同一批|同一组|同一人|逐人|个体|同一[位名]|是否为同一", prose)
+            and re.search(r"去重|人次|人数|记录|样本", prose)
+            and re.search(r"两[期年轮]|跨[期年]|前后|同期|追踪|跟踪|上期|基期|每年|全年", prose)
+        ):
+            checks.append("跨期个体比较。确认计数单位、能否配对及样本构成。已写清限制时保留原句。")
+        if (
+            re.search(r"舍入|取整|保留.{0,3}位小数|小数点后|列示精度", prose)
+            and re.search(r"增幅|降幅|同比|环比|增长率|增速", prose)
+            and re.search(r"\d+(?:\.\d+)?\s*(?:[%％]|个百分点)", prose)
+        ):
+            checks.append(
+                "列示精度。区分原表增速和反推值，检查舍入假设、百分比与百分点。先核算再解释差异。"
+            )
+        if DIVISION.search(prose):
+            if (
+                re.search(r"方法|研究设计|计算原理", row["section"])
+                and len(DIVISION.findall(prose)) >= 2
+            ):
+                method_divisions.append(row)
+            elif re.search(r"结果|发现|讨论", row["section"]) and re.search(r"\d", prose):
+                for previous in reversed(method_divisions[-5:]):
+                    if previous["section"] == row["section"]:
+                        continue
+                    shared = any(
+                        s in prose[:1000]
+                        for s in re.findall(r"(?=([\u3400-\u9fff]{3}))", previous["text"][:1000])
+                        if s not in {"的比值", "作分母", "为分母"}
+                    )
+                    if shared:
+                        checks.append(
+                            f"与第 {previous['id']} 段均解释比值。核对是否为同一运算，方法交代口径，结果保留代入值和新发现。"
+                        )
+                        break
         for left, right in draft_match.sentences(prose):
             sentence = prose[left:right]
             marker = GENERAL.search(sentence)
@@ -389,11 +474,6 @@ def prepare_edits(case, plan):
     return replacements, local, sorted(changes, key=lambda change: change["id"])
 
 
-def measures(text):
-    prose = draft_match.CITATION.sub(" ", text)
-    return [re.sub(r"\s+", "", item) for item in EXTRA_UNITS.findall(prose)]
-
-
 def numeric_contexts(text):
     clean = draft_match.CITATION.sub(" ", text)
     groups = []
@@ -442,8 +522,6 @@ def review(case, plan=None):
             raise ValueError("修改含控制字符，请核对原文和计划")
         if draft_match.QUOTED.findall(change["before"]) != draft_match.QUOTED.findall(change["after"]):
             raise ValueError("引语或题名发生变化，请保留原话")
-        if measures(change["before"]) != measures(change["after"]):
-            raise ValueError(f"第 {change['id']} 段数字后的量词或单位发生变化")
         if exchanged_values(change["before"], change["after"]):
             raise ValueError(f"第 {change['id']} 段的数值对应对象疑似对调，请核实后再改")
         if change["note"]:

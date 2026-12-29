@@ -18,7 +18,7 @@ import report_reader
 READY = '唯一定位'
 MIN_MATCH = 8
 KINDS = ('auto', 'aigc', 'similarity')
-VERSION = 2
+VERSION = 3
 
 
 def index_text(text):
@@ -79,10 +79,20 @@ def locate(mark, index, paragraphs):
     if found == -1:
         return row
     next_match = text.find(query, found+1)
+    anchor = '规范化唯一匹配'
     if next_match != -1:
-        row['status'] = '多处命中'
-        row['paragraphs'] = [positions[found][0], positions[next_match][0]]
-        return row
+        # Never select the first occurrence or use the order of report cards as a substitute.
+        left = index_text(mark.get('report_left',''))[0][-24:]
+        right = index_text(mark.get('report_right',''))[0][:24]
+        context = left + query + right
+        start = text.find(context) if min(len(left),len(right)) >= 6 else -1
+        if (start < 0 or text.find(context,start+1) >= 0
+                or positions[start][0] != positions[start+len(context)-1][0]):
+            row['status'] = '多处命中'
+            row['paragraphs'] = [positions[found][0], positions[next_match][0]]
+            return row
+        found = start + len(left)
+        anchor = '左右文唯一匹配'
     last = found + len(query) - 1
     number, start = positions[found]
     final_number, final_offset = positions[last]
@@ -93,7 +103,7 @@ def locate(mark, index, paragraphs):
     if index_text(original)[0] != query:
         return {**row, 'status':'字符边界待核'}
     row.update(target=number, start=start, end=end, original=original)
-    row.update(status=READY, anchor='规范化唯一匹配')
+    row.update(status=READY, anchor=anchor)
     return row
 
 
@@ -195,6 +205,7 @@ def make_audit(source, paths, kind='auto', report_kinds=None):
         elif len(manuscript.normalized(row['original'])) < MIN_MATCH:
             row['status'] = '短片段待核'
     annotate_overlaps(rows)
+    summarize_reference_matches(rows, paragraphs, warnings)
     if not rows:
         warnings.append('未得到该范围的标色，不能据此认定没有风险。')
     stamp = {'version':VERSION, 'source_sha256':hashlib.sha256(raw).hexdigest(), 'reports':reports, 'kind':kind}
@@ -203,6 +214,33 @@ def make_audit(source, paths, kind='auto', report_kinds=None):
              'counts':dict(Counter(row['status'] for row in rows)), 'warnings':warnings,
              'metrics':metrics, 'marks':rows}
     return audit, raw, paragraphs, tree
+
+
+def summarize_reference_matches(rows, paragraphs, warnings):
+    """Keep ambiguous locations unresolved, even when all candidates are in the tail."""
+    tail = next((n for n, p in enumerate(paragraphs, 1) if p.skip == '文献及后文'), None)
+    if tail is None:
+        return
+    groups = {}
+    for row in rows:
+        if row['kind'] != 'similarity':
+            continue
+        # The first global match is the earliest possible paragraph. If it is in the
+        # bibliography or later, no identical match precedes that boundary.
+        first = row.get('target')
+        if row['status'] == '多处命中':
+            first = row['paragraphs'][0]
+        key = row['report'], row['file']
+        groups.setdefault(key, []).append(row)
+        if first is not None and first >= tail:
+            row['reference_tail'] = True
+    for (number, name), group in groups.items():
+        count = sum(bool(row.get('reference_tail')) for row in group)
+        if count:
+            warnings.append(
+                f'R{number} · {name}：已取到的 {len(group)} 处查重标记中，{count} 处仅定位到参考文献及后文。'
+                '保留书目并核对范围。不能据此推算正文重复率。'
+            )
 
 
 def annotate_overlaps(rows):

@@ -35,18 +35,26 @@ SUBMETRIC = r'去除|排除|最大|自引|他引|引用|专业术语|专名术�
 
 
 class VisibleText(HTMLParser):
+    VOID = {'img', 'meta', 'link', 'br', 'input', 'hr', 'source', 'wbr', 'area', 'base', 'col', 'embed', 'param', 'track'}
+
     def __init__(self):
         super().__init__()
         self.parts = []
-        self.hidden = 0
+        self.hidden = []
 
     def handle_starttag(self, tag, attrs):
-        if tag in {'script', 'style', 'head', 'template'}:
-            self.hidden += 1
+        if tag in self.VOID:
+            return
+        attributes = dict(attrs)
+        if (tag in {'script', 'style', 'head', 'template', 'noscript'}
+                or 'hidden' in attributes or attributes.get('aria-hidden') == 'true'
+                or re.search(r'display\s*:\s*none|visibility\s*:\s*hidden', attributes.get('style') or '', re.I)
+                or (self.hidden and self.hidden[-1] == tag)):
+            self.hidden.append(tag)
 
     def handle_endtag(self, tag):
-        if tag in {'script', 'style', 'head', 'template'} and self.hidden:
-            self.hidden -= 1
+        if self.hidden and self.hidden[-1] == tag:
+            self.hidden.pop()
 
     def handle_data(self, data):
         if not self.hidden:
@@ -159,10 +167,41 @@ def region_hint(prefix, label):
     return ''
 
 
+def panel_candidates(compact, name, page):
+    """Read only labelled result panels. Unlabelled canvas values need visual review."""
+    rules = []
+    if 'isgen' in compact.lower():
+        rules.extend([
+            ('similarity', 'Isgen·互联网匹配率', '总体候选',
+             r'(?<![\d.<>=~≤≥-])' + PERCENT + r'该文件是在网上找到的[。.]?\d+词语与在线来源相符',
+             r'抄袭检查器|抄袭检测'),
+            ('aigc', 'Isgen·AI生成概率', '总体候选',
+             r'AI[:=]?' + PERCENT + r'概率人工智能生成概率分解', r'人工智能扫描|AI扫描'),
+        ])
+    if '朱雀' in compact:
+        for label in ('AI特征','疑似AI','人工特征'):
+            rules.append(('aigc','朱雀·'+label,'分项',
+                          r'(?<!疑似)'+re.escape(label)+r'(?:占比[:=]?|[:=])'+PERCENT, r'朱雀|AI分布图'))
+    for kind, label, scope, pattern, heading in rules:
+        for match in re.finditer(pattern, compact, re.I):
+            prefix = compact[max(0,match.start()-145):match.start()]
+            if not re.search(heading, prefix) or re.search(r'样例|示例|演示|扫描中|等待检测|尚未被分析', prefix):
+                continue
+            if re.match(r'(?:以上|以下|[~至-]\d)', compact[match.end():match.end()+16]):
+                continue
+            value = float(match[1])
+            if not 0 <= value <= 100:
+                continue
+            yield {'file':name, 'page':page, 'type':kind, 'label':label, 'percent':value,
+                   'display':match[1]+'%', 'region':'', 'scope':scope,
+                   'context':compact[max(0,match.start()-10):match.end()+10]}
+
+
 def candidates(raw, name):
     suffix = Path(name).suffix.lower()
     for page, text in pages(raw, suffix):
         compact = re.sub(r'\s+', '', unicodedata.normalize('NFKC', text))
+        yield from panel_candidates(compact, name, page)
         for kind, pattern in LABELS.items():
             if kind == 'similarity' and '查重结果(相似度)' in compact:
                 pattern = '总体|' + pattern
@@ -178,6 +217,11 @@ def candidates(raw, name):
                 label = match[1]
                 if label == '总体':
                     label = '查重结果(相似度)·总体'
+                if '朱雀' in compact and (
+                    label.upper() in {'AI特征占比','疑似AI占比'}
+                    or (prefix.endswith('疑似') and label.upper() == 'AI占比')
+                ):
+                    continue
                 if re.match(r'\(加权(?:计算)?\)', suffix_text):
                     label += '（加权计算）'
                 region = region_hint(prefix, label)
@@ -207,6 +251,8 @@ def read_report(path):
         results = results[:MAX_CANDIDATES]
     if not results:
         warnings.append('未识别到带标签的百分数，不代表 0%；请核对摘要或截图。')
+    elif any(r['label'].startswith('朱雀·') for r in results):
+        warnings.append('朱雀的三档是各类片段占比。分项分列，不相加，不换算为整篇生成概率。')
     return {'note':'仅候选，须核对原表、口径和版本。PDF 指标只读前 5 页；标色定位另用 align.py。',
             'files':files, 'candidates':results, 'warnings':warnings}
 

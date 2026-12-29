@@ -30,6 +30,16 @@ LOCKS = {
     '标识符': r'[a-zA-Z][a-zA-Z0-9_+.-]*(?:/[a-zA-Z0-9_+-]+)*',
     '链接或代码': r'`[^`]+`|!?\[[^\]]*\]\([^)]+\)|\[(?:@|\^)[^\]]+\]|https?://[^\s，。；）]+',
 }
+EXTRA_UNITS = re.compile(
+    r"(?<![\d.])\d+(?:\.\d+)?\s*(?:(?:万亿|亿|万|千)\s*)?"
+    r"(?:人次|册次|车次|户次|台次|个百分点|元|小时|分钟|毫秒|平方米|千米|公里|厘米|毫米|千克|摄氏度|种类|分贝|公顷|公升|毫升|"
+    r"[张把个只台人次件间页行项份条辆家本组名位篇年月日天克米秒种户所批片套例班轮节处幅座支棵箱层架颗枚笔门段楼校章题场升册倍吨])"
+    r"|(?<![\d.])\d+(?:\.\d+)?\s*(?:万亿|亿|万|千)"
+)
+PERCENT_DIRECTION = re.compile(
+    r"(上升|上涨|增加|增长|升高|提高|上调|增幅|涨幅|升幅|下降|下跌|减少|降低|下调|回落|降幅|跌幅)"
+    r"(?:了|幅度|幅度为)?(?:约为|约|为|近|达)?\s*(\d+(?:\.\d+)?\s*(?:[%％]|个百分点))"
+)
 QUALIFIERS = r'尚未|尚不能|未能|无法|没有|可能|仅限|仅|预计|计划|拟|约|至少|至多|不超过|超过|不显著|不|未|无|相关|因果|导致|证明'
 DOC = 'word/document.xml'
 WORD = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
@@ -145,7 +155,9 @@ def signals(text):
 def inspect(paragraphs, focus):
     rows = []
     openings = []
-    compact = lambda text: re.sub(r'\s+', '', text)
+    def compact(text):
+        return re.sub(r'\s+', '', text)
+
     matches = []
     if focus:
         for quote in focus.read_text(encoding='utf-8-sig').splitlines():
@@ -226,7 +238,34 @@ def overlap_label(stats):
             f'（{stats["percent"]:.2f}%，连续 {stats["width"]} 字起）。不代表数据库查重率。')
 
 
+def measures(text):
+    prose = re.sub(LOCKS['引文或标记'], ' ', text)
+    return [re.sub(r"\s+", "", item) for item in EXTRA_UNITS.findall(prose)]
+
+
+def reversed_percentage(before, after):
+    """Only block direct, unambiguous flips tied to the same occurrence of a percentage."""
+
+    def directions(text):
+        clean = re.sub(LOCKS['引文或标记'], ' ', text)
+        values = {m.start(2): m[1] for m in PERCENT_DIRECTION.finditer(clean)}
+        for num in re.finditer(r"\d+(?:\.\d+)?\s*(?:[%％]|个百分点)", clean):
+            verb = values.get(num.start())
+            yield None if not verb else verb in {
+                "上升", "上涨", "增加", "增长", "升高", "提高", "上调", "增幅", "涨幅", "升幅"
+            }
+
+    return any(
+        a is not None and b is not None and a != b
+        for a, b in zip(directions(before), directions(after))
+    )
+
+
 def validate(original, revised, terms):
+    if measures(original) != measures(revised):
+        raise ValueError('保护内容发生变化：数字后的量词或单位')
+    if reversed_percentage(original, revised):
+        raise ValueError('保护内容发生变化：百分数对应的增减方向')
     issues = [label for label, pattern in LOCKS.items() if re.findall(pattern, original) != re.findall(pattern, revised)]
     issues += [term for term in terms if original.count(term) != revised.count(term)]
     if issues:

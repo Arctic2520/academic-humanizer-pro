@@ -17,6 +17,7 @@ $academic-humanizer-pro A 是初稿，B 和 C 是参考文献。直接改全文�
 $academic-humanizer-pro 两份报告都读，只改 AIGC 红色原句。橙色、查重标记和其他正文保持原样，重叠处先列出。
 $academic-humanizer-pro 只检查文内重复和模板化表达，不改稿，不上传。
 $academic-humanizer-pro 比较这两份报告，先核实统计口径，再说哪些结果可比。
+$academic-humanizer-pro 将三版稿件和检测截图逐一核对，分开比较 AI 特征、疑似档、整篇概率和网络匹配，保留反向结果。
 ```
 
 ## 没有报告，默认怎么做
@@ -44,6 +45,23 @@ $academic-humanizer-pro 比较这两份报告，先核实统计口径，再说�
 还有一种重复藏在意思里。例如“现场没有记录各区的长椅总数”和“我们没有分别统计两个区共有多少张长椅”用词不同，却都在说缺少分母。脚本会把部分同题邻句放在一起供核对。若一句说明计数过程、另一句解释为什么不能比较使用率，两句都值得保留。
 
 ![未送检的自习室观察初稿修改对照，含本地统计与核对说明](examples/draft-preview.png)
+
+## 一篇自拟中文短论文的实测
+
+2026 年 12 月 29 日，用 [腾讯朱雀](https://matrix.tencent.com/ai-detect/) 和 [Isgen](https://isgen.ai/plagiarism-checker) 的免费网页测试。三稿均由 AI 撰写，含同一题名、八个正文段落与两条文献。A 和 B 在查看结果前固定。C 看过 A、B 结果后再改，用来检查修改的得失，不属于独立验证。
+
+| 页面指标 | A 初稿 | B 优化稿 | C 探索性复改 |
+| --- | ---: | ---: | ---: |
+| 送检字符数 | 1,359 | 1,332 | 1,342 |
+| 朱雀 · AI 特征占比 | 13.39% | 0% | 0% |
+| 朱雀 · 疑似 AI 占比 | 40.84% | 39.11% | 60.43% |
+| 朱雀 · 人工特征占比 | 45.77% | 60.89% | 39.57% |
+| Isgen · 整篇 AI 生成概率 | 79% | 100% | 100% |
+| Isgen · 互联网匹配率 | 13% | 4% | 2% |
+
+**两种 AI 指标方向相反。** B 的朱雀 AI 特征占比降低 13.39 个百分点，Isgen 的整篇概率上升 21 个百分点。C 的疑似档比 B 上升 21.32 个百分点。C 的网络匹配只看到参考文献中的三处标记，应保留完整出处。不能从这些标记倒算分数，也不能把网页匹配率当作学校数据库的查重率。末尾重测 A，显示值一致，可能有缓存。单篇结果不证明某一改法有效，也不代表平台能鉴定作者。
+
+据此，日常改稿会提前检查标题与摘要是否重复发问、方法与结果是否重复推导、举例是否推进论证，以及个体和汇总数据能否相互推断。实测另按[多稿对照指南](references/trials.md)锁定文本、核实结果、保留反向变化。`scripts/trial.py` 只整理已有读数，不代替检测服务。仓库不含送检原文和检测截图。
 
 ## 已有报告时的可选处理
 
@@ -153,7 +171,7 @@ python -B -X utf8 -m unittest discover -s tests -v
 
 默认不向额外检测服务发送稿件。脚本本地处理文件，使用 Codex 聊天时仍需遵循所选客户端和模型服务的数据政策。未公开研究、个人信息和敏感附件请先核实处理权限。
 
-可选接口对接第三方 [LLMAPI](https://llmapi.fit/docs/api/check)。使用环境变量 `LLMAPI_CHECK_KEY`，不要在聊天、代码或 Issue 中粘贴密钥。查产品、查已有订单与新送检分开。**新订单询价会上传正文、标题与作者，上传和付费需分别确认。** 本次发布只对下单和计费流程做模拟测试，没有实际付费送检。
+可选接口对接第三方 [LLMAPI](https://llmapi.fit/docs/api/check)。使用环境变量 `LLMAPI_CHECK_KEY`，不要在聊天、代码或 Issue 中粘贴密钥。查产品、查已有订单与新送检分开。**新订单询价会上传正文、标题与作者，上传和付费需分别确认。** 下单和计费流程只做模拟测试。上方实测使用免费网页，没有调用付费接口。
 
 ## 进一步阅读
 
@@ -162,6 +180,7 @@ python -B -X utf8 -m unittest discover -s tests -v
 - [写作手册](references/editing.md) 讲解不同体裁、章节、作者文风与证据强度。
 - [文件处理](references/files.md) 说明原稿格式、手工摘句和 Word 回写边界。
 - [报告复核](references/review.md) 说明标红定位、双报告、OCR、修改计划与复测。
+- [多稿实测](references/trials.md) 说明如何绑定版本和凭据，并分别计算可比读数的百分点变化。
 - [检测接口](references/checks.md) 说明本地比对、订单查询和授权步骤。
 
 设计调研参考了 [Humanizer-zh](https://github.com/op7418/Humanizer-zh)、[aigc-reduce](https://github.com/xiaofenggan01/aigc-reduce)、[academic-humanizer-zh](https://github.com/zkrun/academic-humanizer-zh)、[ai-check-skills](https://github.com/HoneyMeta/ai-check-skills) 和 [aigc-deslop](https://github.com/wanlizzm/aigc-deslop) 的编辑思路。运行时无需安装这些项目。各项目的授权以各自仓库为准。
