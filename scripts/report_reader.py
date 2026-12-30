@@ -205,16 +205,31 @@ def panel_candidates(compact, name, page):
                    'context':compact[max(0,match.start()-10):match.end()+10]}
 
 
-def candidates(raw, name):
-    suffix = Path(name).suffix.lower()
-    for page, text in pages(raw, suffix):
-        compact = re.sub(r'\s+', '', unicodedata.normalize('NFKC', text))
-        # A failed or gated detector can leave a prior score in the rendered page.
-        if (('isgen' in compact.lower() and
-             re.search(r'解锁高级人工智能检测|您的套餐不包含高级AI检测器', compact, re.I))
-            or ('开始AI检测' in compact and
-                re.search(r'AI检测失败|AI检测未完成|暂无其他检测项结果', compact, re.I))):
-            continue
+def unavailable_reason(text):
+    """A visible result behind a failure or an upgrade dialog can belong to an earlier run."""
+    if 'isgen' in text.lower():
+        if '免费扫描次数已用完' in text:
+            return 'Isgen 免费扫描次数已用完，本次受限'
+        if '选择使用抄袭检测器的方案' in text:
+            return 'Isgen 查重受限，页面提示选择套餐'
+        if re.search(r'解锁高级人工智能检测|您的套餐不包含高级AI检测器', text, re.I):
+            return 'Isgen AI 扫描受限，页面提示升级'
+    if '开始AI检测' in text and re.search(r'AI检测失败|AI检测未完成|暂无其他检测项结果', text, re.I):
+        return 'AI率网检测失败或尚未完成'
+    return ''
+
+
+def candidates(raw, name, warnings=None):
+    # Inspect all readable pages of one file before emitting a score. An archive
+    # can contain multiple attempts, so never propagate a notice across members.
+    parts = [(page, re.sub(r'\s+', '', unicodedata.normalize('NFKC', text)))
+             for page, text in pages(raw, Path(name).suffix.lower())]
+    reason = unavailable_reason(''.join(text for _, text in parts))
+    if reason:
+        if warnings is not None:
+            warnings.append(f'{name} 显示{reason}。本文件的读数可能来自旧面板，已排除。')
+        return
+    for page, compact in parts:
         yield from panel_candidates(compact, name, page)
         for kind, pattern in LABELS.items():
             if kind == 'similarity' and '查重结果(相似度)' in compact:
@@ -264,7 +279,7 @@ def read_report(path):
     for name, raw in report_files(path, warnings):
         files += 1
         try:
-            entries = list(islice(candidates(raw, name), MAX_CANDIDATES + 1))
+            entries = list(islice(candidates(raw, name, warnings), MAX_CANDIDATES + 1))
             results.extend(entries)
         except Exception as error:
             warnings.append(f'{name} 指标无法读取：{type(error).__name__}，请核对原报告或依赖')

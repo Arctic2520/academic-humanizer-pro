@@ -13,7 +13,7 @@
 | [CheckAIGC 免费预检](https://www.checkaigc.net/freecheck/) | 带报告编号的“检测结果”面板可把百分数放在“AI 疑似率”之前。 | 识别已知的前置数值、标签、综合分析组合。章节表、置信度与分类明细不代替总值。 |
 | [AI率网](https://www.ailv.run/) 基础页 | 结果面板有日期时间和 AI 率。 | 用检测按钮、完成时间及结果标签识别可读文本。同时间的两份结果先检查串稿，页面截图仍要核对。 |
 | [腾讯朱雀文本检测](https://matrix.tencent.com/ai-detect/) 网页，实测所见 2026-11-26 版 | AI 特征、疑似 AI、人工特征分开列。每段占比和片段 AIGC 值另列。 | 可见文本中的明确标签与百分数按分项提取。只有图例、画布或颜色时人工核图，不把“疑似 AI 占比”再当作 AI 总值。 |
-| [Isgen](https://isgen.ai/plagiarism-checker) 中文结果面板 | 人工智能扫描显示整篇概率。抄袭检查器显示与在线来源的匹配，另有匹配词数。 | 只识别对应标题、读数及相邻说明都在的已知中文形式。跳过常见进度、未分析和示例状态。结果须再对原图核实。词数和可见高亮数不能代替百分比。 |
+| [Isgen](https://isgen.ai/plagiarism-checker) 中文结果面板 | 人工智能扫描显示整篇概率。抄袭检查器显示与在线来源的匹配，另有匹配词数。 | 只识别对应标题、读数及相邻说明都在的已知中文形式。跳过常见进度、未分析和示例状态。若同一文件可读页中出现免费扫描次数用完或高级检测受限提示，暂不提取这份文件的分数。ZIP 中其余文件单独处理。结果须再对原图核实。词数和可见高亮数不能代替百分比。 |
 | 朱雀 [作者公开展示的两份 PDF](https://www.edony.ink/big-differences-between-aigc-and-human-writing/) | 此例中“嗅探到AI浓度”、片段占全文比例、片段 AIGC 值是三种不同数字。正文为黑字，分数和编号在标题行。 | 两份均无文本层。可用 [Windows 本地 OCR](review.md) 加人工对照。核对片段编号和跨页起止，红色数字不是红色正文。 |
 | PaperMomo [产品公告](https://www.papermomo.com/announcements) | 公告描述了按有效字数分段加权的版本。 | 仅参考说明，未验证专用模板。以用户报告中的计分说明为准。 |
 | Turnitin [AI 写作报告](https://guides.turnitin.com/hc/en-us/articles/22774058814093-Using-the-AI-Writing-Report) · [相似度报告](https://guides.turnitin.com/hc/en-us/articles/23435833938701-Understanding-the-similarity-score) | 两种检测分开；星号不是 0%，匹配颜色也不是抄袭判定。 | 只作人工解读依据，未提供蓝色高亮自动改稿适配。 |

@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import zipfile
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -160,6 +162,49 @@ class Panels(Sandbox):
             "开始AI检测 内容检测结果 2040/12/31 10:22:44 人工 AI率：23% AI检测未完成",
         ]:
             self.assertFalse(list(report_reader.candidates(text.encode(), "x.txt")))
+
+    def test_isgen_blocked_panel_warns_and_skips_both_old_metrics(self):
+        previous = ("Isgen 抄袭检查器 14% 该文件是在网上找到的。2 词语与在线来源相符。"
+                    "人工智能扫描 AI90%概率人工智能生成概率分解")
+        for notice in ("您的免费扫描次数已用完", "您的免费扫描 次数已用完。",
+                       "免费扫描次数已用完", "选择使用抄袭检测器的方案",
+                       "解锁高级人工智能检测", "您的套餐不包含高级 AI 检测器"):
+            with self.subTest(notice=notice):
+                item = self.write("受限.html", f"<p>{previous}</p><div role='dialog'>{notice}</div>")
+                result = report_reader.read_report(item)
+                self.assertEqual(result["candidates"], [])
+                self.assertTrue(any("受限.html" in w and "受限" in w and "Isgen" in w
+                                    for w in result["warnings"]))
+                self.assertFalse(list(report_reader.candidates(item.read_bytes(), item.name)))
+
+    def test_gate_in_second_page_does_not_suppress_separate_zip_member(self):
+        old = "Isgen 抄袭检查器 47% 该文件是在网上找到的。3 词语与在线来源相符。"
+        notice = "您的免费扫描次数已用完。"
+        with patch.object(report_reader, "pages", return_value=iter([(1, old), (2, notice)])):
+            self.assertFalse(list(report_reader.candidates(b"", "多页.pdf")))
+        valid = ("Isgen 抄袭检查器 0% 该文件是在网上找到的。0 词语与在线来源相符。"
+                 "未发现抄袭。你的内容100%原创。")
+        path = self.root / "两次尝试.zip"
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("受限.txt", old + notice)
+            z.writestr("有效.html", valid + "<span hidden>" + notice + "</span>")
+        result = report_reader.read_report(path)
+        self.assertEqual([(r["file"], r["display"]) for r in result["candidates"]], [("有效.html", "0%")])
+        self.assertTrue(any("受限.txt" in w for w in result["warnings"]))
+
+    def test_no_web_delta_after_exhaustion_or_failure(self):
+        text = "Isgen 抄袭检查器 9% 该文件是在网上找到的。2 词语与在线来源相符。"
+        initial = self.write("原稿.txt", text)
+        after = self.write("改稿.txt", text.replace("9%", "1%") + "您的免费扫描次数已用完")
+        pairs = report_reader.compare(initial, after, same_basis=True)["comparisons"]
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(pairs[0]["after"], [])
+        self.assertIn("缺项", pairs[0]["status"])
+        self.assertNotIn("change_percentage_points", pairs[0])
+        failed = self.write("失败.txt", "开始AI检测 内容检测结果 2040/1/1 00:00:00 AI率：7% AI检测失败")
+        result = report_reader.read_report(failed)
+        self.assertFalse(result["candidates"])
+        self.assertTrue(any("AI率网" in w and "失败" in w for w in result["warnings"]))
 
     def test_reversed_readout_is_not_confidence(self):
         text = "检测结果\nFD-AIGC-20401231-ABCD1234\n复制结论 打印 下载 PDF 报告 46% AI 疑似率 存疑 综合分析 置信度91% 疑似 AI 生成 21% 疑似混合润色 18% 未见明显 AI 特征 61%"
