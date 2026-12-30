@@ -170,6 +170,12 @@ def region_hint(prefix, label):
 def panel_candidates(compact, name, page):
     """Read only labelled result panels. Unlabelled canvas values need visual review."""
     rules = []
+    # The summary number appears *before* its label. The confidence and the
+    # three categories underneath it are different quantities.
+    if re.search(r'检测结果FD-AIGC-', compact, re.I):
+        rules.append(('aigc','CheckAIGC·AI疑似率','总体候选',
+                      r'(?<![\d.<>=~≤≥-])' + PERCENT + r'AI疑似率(?=.{0,48}综合分析)',
+                      r'检测结果FD-AIGC-[\dA-F-]+(?:复制结论)?(?:打印)?(?:下载PDF报告)?$'))
     if 'isgen' in compact.lower():
         rules.extend([
             ('similarity', 'Isgen·互联网匹配率', '总体候选',
@@ -185,14 +191,16 @@ def panel_candidates(compact, name, page):
     for kind, label, scope, pattern, heading in rules:
         for match in re.finditer(pattern, compact, re.I):
             prefix = compact[max(0,match.start()-145):match.start()]
-            if not re.search(heading, prefix) or re.search(r'样例|示例|演示|扫描中|等待检测|尚未被分析', prefix):
+            if not re.search(heading, prefix, re.I) or re.search(r'样例|示例|演示|扫描中|等待检测|尚未被分析', prefix):
                 continue
             if re.match(r'(?:以上|以下|[~至-]\d)', compact[match.end():match.end()+16]):
                 continue
             value = float(match[1])
             if not 0 <= value <= 100:
                 continue
+            reference = re.search(r'FD-AIGC-[\dA-F-]+', prefix, re.I) if label.startswith('CheckAIGC·') else None
             yield {'file':name, 'page':page, 'type':kind, 'label':label, 'percent':value,
+                   'result_ref':reference[0] if reference else '',
                    'display':match[1]+'%', 'region':'', 'scope':scope,
                    'context':compact[max(0,match.start()-10):match.end()+10]}
 
@@ -201,6 +209,12 @@ def candidates(raw, name):
     suffix = Path(name).suffix.lower()
     for page, text in pages(raw, suffix):
         compact = re.sub(r'\s+', '', unicodedata.normalize('NFKC', text))
+        # A failed or gated detector can leave a prior score in the rendered page.
+        if (('isgen' in compact.lower() and
+             re.search(r'解锁高级人工智能检测|您的套餐不包含高级AI检测器', compact, re.I))
+            or ('开始AI检测' in compact and
+                re.search(r'AI检测失败|AI检测未完成|暂无其他检测项结果', compact, re.I))):
+            continue
         yield from panel_candidates(compact, name, page)
         for kind, pattern in LABELS.items():
             if kind == 'similarity' and '查重结果(相似度)' in compact:
@@ -215,6 +229,18 @@ def candidates(raw, name):
                 if re.match(r'(?:以上|以下|[~至-]\d)', suffix_text):
                     continue
                 label = match[1]
+                reference = None
+                if label.upper() in {'AI率','AI疑似率'}:
+                    if re.search(r'示例报告|样例报告|检测中|处理中|加载中|扫描进度|检测进度|检测未完成',prefix[-32:]):
+                        continue
+                    # AILV leaves the previous result visible while a new text is being typed.
+                    # Recognize the dated result, never infer the input version from it.
+                    if label.upper() == 'AI率' and '开始AI检测' in prefix:
+                        reference = re.search(
+                            r'内容检测结果(20\d\d[/.-]\d{1,2}[/.-]\d{1,2}\d{1,2}:\d{2}:\d{2})(?:人工|AI|混合)?$',
+                            prefix, re.I)
+                        if reference:
+                            label = 'AI率网·AI率'
                 if label == '总体':
                     label = '查重结果(相似度)·总体'
                 if '朱雀' in compact and (
@@ -227,6 +253,7 @@ def candidates(raw, name):
                 region = region_hint(prefix, label)
                 yield {'file':name, 'page':page, 'type':kind, 'label':label, 'percent':percent,
                        'display':match[2]+'%', 'region':region,
+                       'result_ref':reference[1] if reference else '',
                        'scope':'局部' if region else scope_of(label, prefix, page),
                        'context':compact[max(0,match.start()-14):match.end()+14]}
 
@@ -273,6 +300,8 @@ def compare(before, after, same_basis=False):
             pair['status'] = '未确认同口径，仅并列'
         elif len(first) != 1 or len(second) != 1:
             pair['status'] = '缺项或有多份候选，不计算'
+        elif first[0].get('result_ref') and first[0]['result_ref'] == second[0].get('result_ref'):
+            pair['status'] = '报告编号或页面结果时间未更新，先核对是否沿用上一稿结果'
         elif any(report['files'] != 1 or report['warnings'] for report in reports):
             pair['status'] = '含多份文件或指标警告，请单独提供可比的两份报告'
         else:

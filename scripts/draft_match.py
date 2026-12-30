@@ -15,7 +15,9 @@ POSTINGS = 96
 SEEDS = 24
 PER_BLOCK = 6
 
-QUOTED = re.compile(r'“[^”\n]+”|‘[^’\n]+’|「[^」\n]+」|『[^』\n]+』|"[^"\n]+"|《[^》\n]+》')
+QUOTED = re.compile(
+    r'“[^”\n]+”|‘[^’\n]+’|「[^」\n]+」|『[^』\n]+』|"[^"\n]+"|《[^》\n]+》'
+)
 CITATION = re.compile(
     r"\[(?:[\d\s,，;；、—–~-]+|[@^][^\]\n]+)\]|【[\d\s,，;；、—–~-]+】"
     r"|[（(][^()（）\n]{0,60}?(?:19|20)\d{2}[a-z]?[^()（）\n]{0,18}[）)]"
@@ -32,9 +34,21 @@ RELATIONS = (
         r"追问|询问|了解|调查(?!员)|(?<![疑访])问(?!题)",
         r"原因|为何|为什么|机制|缘由|动机|理由",
     ),
-    ("原因解释", r"解释|说明|判定|确定|判断|查明|分析", r"原因|为何|为什么|机制|缘由|动机|理由"),
-    ("观察范围", r"仅|只|限于|局限", r"涵盖|涉及|覆盖|包括|集中于|限定|考察|适用|针对|限于"),
-    ("组间比较", r"比较|对比|对照|比较过|检验|分析|评估", r"差异|不同|区别|差别|相同|异同"),
+    (
+        "原因解释",
+        r"解释|说明|判定|确定|判断|查明|分析",
+        r"原因|为何|为什么|机制|缘由|动机|理由",
+    ),
+    (
+        "观察范围",
+        r"仅|只|限于|局限",
+        r"涵盖|涉及|覆盖|包括|集中于|限定|考察|适用|针对|限于",
+    ),
+    (
+        "组间比较",
+        r"比较|对比|对照|比较过|检验|分析|评估",
+        r"差异|不同|区别|差别|相同|异同",
+    ),
 )
 FUNCTION_WORDS = re.compile(
     r"我们|本文|现有|本次|各个|数据|结果|这次|之间|可以|是否|两个|各自|进行|另外|分别|现场|实际|能够|已经|没有|尚未|不能|无法|问题|研究|以及|有关"
@@ -64,7 +78,9 @@ def block(row, name):
             if token.isalnum():
                 letters.append(token)
                 offsets.append(index)
-    label = f"{name} · " + (f"第 {row['page']} 页" if "page" in row else f"第 {row['id']} 段")
+    label = f"{name} · " + (
+        f"第 {row['page']} 页" if "page" in row else f"第 {row['id']} 段"
+    )
     return Block(row, label, "".join(letters), offsets)
 
 
@@ -84,7 +100,10 @@ def provenance(text, left, right, terms):
             return "原话或题名"
         if max(left, quoted.start()) < min(right, quoted.end()):
             return "涉及引语或题名"
-    if any(normalized(segment) and normalized(segment) in normalized(term) for term in terms):
+    if any(
+        normalized(segment) and normalized(segment) in normalized(term)
+        for term in terms
+    ):
         return "保护术语"
     for start, end in sentences(text):
         if start <= left < end:
@@ -92,6 +111,31 @@ def provenance(text, left, right, terms):
                 return "本句有引注线索"
             break
     return "本句未见常见引注"
+
+
+NUMBER = re.compile(r"[+\-−]?\d+(?:,\d{3})*(?:\.\d+)?(?:[Ee][+\-−]?\d+)?[%％‰]?")
+
+
+def reordered_values(first, second):
+    """A lexical match can preserve all quantities but assign them to other groups."""
+
+    def values(text):
+        prose = unicodedata.normalize("NFKC", CITATION.sub(" ", text))
+        return NUMBER.findall(prose)
+
+    a, b = values(first), values(second)
+    return len(a) > 1 and a != b and Counter(a) == Counter(b)
+
+
+def cut_value(text, left, right):
+    # Look only at the edges. A match can end at the first digit of a longer quantity.
+    for boundary in (left, right):
+        if 0 < boundary < len(text):
+            fragment = text[max(0, boundary - 64) : boundary + 64]
+            pos = min(64, boundary)
+            if any(m.start() < pos < m.end() for m in NUMBER.finditer(fragment)):
+                return True
+    return False
 
 
 def caution(first, second):
@@ -104,10 +148,15 @@ def caution(first, second):
     return features(first) != features(second)
 
 
-def add_example(items, scope, target, left, right, origin, source_text, terms, method, **extra):
+def add_example(
+    items, scope, target, left, right, origin, source_text, terms, method, **extra
+):
     text = target.row["text"]
     fragment = text[left:right]
     kind = provenance(text, left, right, terms)
+    order_changed = method != "literal" and reordered_values(fragment, source_text)
+    origin_cut = extra.pop("origin_cut", False)
+    cut = method == "literal" and (origin_cut or cut_value(text, left, right))
     example = dict(
         scope=scope,
         method=method,
@@ -118,12 +167,16 @@ def add_example(items, scope, target, left, right, origin, source_text, terms, m
         origin=origin.label,
         source_excerpt=source_text,
         context=kind,
-        verify_facts=caution(fragment, source_text),
+        verify_facts=order_changed or cut or caution(fragment, source_text),
+        reordered_values=order_changed,
+        partial_number=cut,
         **extra,
     )
     if scope == "internal":
         example["origin_paragraph"] = origin.row["id"]
-        example["cross_section"] = target.row.get("section") != origin.row.get("section")
+        example["cross_section"] = target.row.get("section") != origin.row.get(
+            "section"
+        )
     items.append(example)
 
 
@@ -189,6 +242,7 @@ def exact(targets, sources, scope, width, terms, items):
             ):
                 length += 1
             left, right = target.bounds(start, start + length)
+            old_left, old_right = origin.bounds(offset, offset + length)
             add_example(
                 items,
                 scope,
@@ -199,6 +253,7 @@ def exact(targets, sources, scope, width, terms, items):
                 origin.phrase(offset, offset + length),
                 terms,
                 "literal",
+                origin_cut=cut_value(origin.row["text"], old_left, old_right),
                 union_length=size,
                 witness_length=length,
             )
@@ -212,7 +267,9 @@ def sentence_rows(blocks, notes):
             value = text[start:end]
             clean = normalized(CITATION.sub("", value))
             if len(clean) > MAX_SENTENCE:
-                notes.add(f"超过 {MAX_SENTENCE} 字的长句跳过近似句检索，连续重合仍保留。")
+                notes.add(
+                    f"超过 {MAX_SENTENCE} 字的长句跳过近似句检索，连续重合仍保留。"
+                )
                 continue
             if len(clean) < MIN_SENTENCE:
                 continue
@@ -226,7 +283,10 @@ def sentence_rows(blocks, notes):
 
 def closest(entry, pool, literal_origins):
     target, left, right, text, pairs = entry
-    seeds = sorted((pair for pair in pairs if pair in pool), key=lambda pair: (len(pool[pair]), pair))
+    seeds = sorted(
+        (pair for pair in pairs if pair in pool),
+        key=lambda pair: (len(pool[pair]), pair),
+    )
     seen = set()
     best, best_score = None, 0
     for pair in seeds[:SEEDS]:
@@ -237,7 +297,9 @@ def closest(entry, pool, literal_origins):
             origin, start, end, clean, other = original
             if origin.label in literal_origins:
                 continue
-            if text == clean or max(len(clean), len(text)) > 2 * min(len(clean), len(text)):
+            if text == clean or max(len(clean), len(text)) > 2 * min(
+                len(clean), len(text)
+            ):
                 continue
             score = 2 * len(pairs & other) / (len(pairs) + len(other))
             if score >= DICE_LIMIT and score > best_score:
@@ -302,7 +364,11 @@ def relation(text):
             continue
         stripped = re.sub(action + "|" + focus, " ", FUNCTION_WORDS.sub(" ", prose))
         words = re.findall(r"[\u3400-\u9fff]{2,}", stripped)
-        anchors = {phrase[start : start + 2] for phrase in words for start in range(len(phrase) - 1)}
+        anchors = {
+            phrase[start : start + 2]
+            for phrase in words
+            for start in range(len(phrase) - 1)
+        }
         if anchors:
             return family, anchors
     return None, set()
@@ -324,7 +390,9 @@ def nearby_topics(targets, terms, items):
             if not 8 <= len(fragment) <= MAX_SENTENCE:
                 continue
             family, anchors = relation(fragment)
-            if family and not any(begin < right and end > left for begin, end in already[number]):
+            if family and not any(
+                begin < right and end > left for begin, end in already[number]
+            ):
                 for origin, sentence, other_family, other_anchors in reversed(seen):
                     if (
                         number - origin.row["id"] > 3
@@ -358,9 +426,15 @@ def inspect(rows, references, width, terms, notes):
     targets = [block(row, "本文") for row in rows if row["included"]]
     sources = []
     for reference in references:
-        material = [block(row, reference["name"]) for row in reference["rows"] if row["included"]]
+        material = [
+            block(row, reference["name"])
+            for row in reference["rows"]
+            if row["included"]
+        ]
         if not any(len(item.clean) >= width for item in material):
-            notes.add(f"{reference['name']} 没有满足连续窗口的可用段落，请核实资料范围。")
+            notes.add(
+                f"{reference['name']} 没有满足连续窗口的可用段落，请核实资料范围。"
+            )
         sources.extend(material)
     details, metrics = [], {}
     for scope in ("internal", "sources") if references else ("internal",):
@@ -371,8 +445,8 @@ def inspect(rows, references, width, terms, notes):
         metrics[scope] = summary
         if summary["matched"] is None:
             notes.add("有范围缺少足够长的可比正文，连续重合记作不可计算。")
-        if summary["spans"] + summary["near_pairs"] + summary.get("topic_pairs", 0) > sum(
-            item["scope"] == scope for item in details
-        ):
+        if summary["spans"] + summary["near_pairs"] + summary.get(
+            "topic_pairs", 0
+        ) > sum(item["scope"] == scope for item in details):
             notes.add(f"每段每类最多列 {PER_BLOCK} 个例子，合计仍按全部命中统计。")
     return metrics, details

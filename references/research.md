@@ -12,6 +12,16 @@
 | [Turnitin 对 AI 写作报告的说明](https://guides.turnitin.com/hc/en-us/articles/22774058814093-Using-the-AI-Writing-Report) · [相似性与抄袭的区别](https://guides.turnitin.com/hc/en-us/articles/34400565079053-Turnitin-and-plagiarism) | 该服务的 AI 指标和相似度分别计算。匹配情况需要结合来源和语境评估。 | 分开汇报文风线索、资料重合和平台数值。不要把某一家产品的规则套到其他中文平台。 |
 | [PaperPass 关于引文的说明](https://www.paperpass.com/faq/929.html) | 该页面说明其相似内容中可能包含引用。加上正确引注也不能保证消除文本重合。 | 引文和专名保持原样并单独提示。不得为了降低重合删去应有出处。 |
 
+## 一份稿件的数字为何可能互相矛盾
+
+[Isgen 对版本差异的说明](https://isgen.ai/blog/why-AI-text-detector-scores-vary-between-drafts)将结构、表达与语境变化列为可能原因。页面显示的是对一次输入的整体判断。把“AI 生成概率 100%”写成“每一句都被标红”超出了读数本身。厂商说明也无法替特定稿件做因果归因。
+
+[CheckAIGC 免费入口](https://www.checkaigc.net/freecheck/)的综合疑似率、置信度和按类别统计的占比在同一页出现。[AI率网](https://www.ailv.run/)基础页提供另一种 AI 率。[腾讯朱雀](https://matrix.tencent.com/ai-detect/)有 AI、疑似和人工特征三档。应保存页面上的原始名称和实际送检范围。综合值不能从某一档倒推，文字重合与上述指标另列。
+
+在项目的[八篇试验](https://github.com/Arctic2520/academic-humanizer-pro/blob/v2.3.0/README.md#八个专业再测改后也会升高)里，综合指标和局部段落可以逆向变化。给每段换个写法、限定改动段数、添加固定形式的例子都没有稳定依据。应检查每一步推导与原资料是否相符，确认改前改后都能回答同一个问题。如果这一步没有增加信息，保留原句即可。
+
+另查[赛易查风格自检](https://www.sci-ei.com/tools-aicheck.html)和[同稿重复预检](https://www.sci-ei.com/tools-plag.html)。前者按句长和词汇等特征给出百分制提示，后者只比较同一篇里的句子。网页显示内部重合时，先核对各句的条件、主体、数值和单位。数值集合相同而顺序不同，可能正在比较两个不同结果。即使主题词完全相同，也不能直接删掉一句。
+
 ## 起草与改稿中能立即使用的办法
 
 | 动作 | 实际操作 | 依据 |

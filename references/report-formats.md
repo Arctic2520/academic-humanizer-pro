@@ -10,6 +10,8 @@
 | 维普样式 [第三方演示 HTML](https://www.vpcs-weipu.com/demo/aigc-journal.html) | 区分全文风险值、章节片段占比，以及疑似生成与混合润色。 | 优先提取正文语义标签 `span-ai` 和 `span-mixed`，忽略同样着色的仪表盘和热力图。风险数值按原标签展示。 |
 | 万方 [AIGC 概览样本](https://www.paperisok.net/demo/aigc.pdf) · [原文标注样本](https://www.paperisok.net/demo/benke.pdf) · [相似性样本](https://www.wanfangwang.com/report.pdf) | 疑似文本占比不同于片段生成可能性。总相似比不同于辅助排除或单篇最大相似比。 | 保留明确的 0%，不从阈值推断结果。部分旧版使用下划线；下划线只提示人工复核，不视为红色。 |
 | PaperPass [AIGC 演示与下载](https://www.paperpass.com/reportdemo/ai.html) · [查重演示](https://www.paperpass.com/reportdemo/demo.htm) · [查重颜色说明](https://www.paperpass.com/help/924.html) | 同一包可能有原稿、两种标红 Word、多个版本的网页与 PDF。AIGC 既可能有加权值也有未加权值。 | 按文件保留来源，Word 优先定位，PDF 摘取指标；可单独读 PDF 底纹。查重和 AIGC 的橙色不能互相解释。 |
+| [CheckAIGC 免费预检](https://www.checkaigc.net/freecheck/) | 带报告编号的“检测结果”面板可把百分数放在“AI 疑似率”之前。 | 识别已知的前置数值、标签、综合分析组合。章节表、置信度与分类明细不代替总值。 |
+| [AI率网](https://www.ailv.run/) 基础页 | 结果面板有日期时间和 AI 率。 | 用检测按钮、完成时间及结果标签识别可读文本。同时间的两份结果先检查串稿，页面截图仍要核对。 |
 | [腾讯朱雀文本检测](https://matrix.tencent.com/ai-detect/) 网页，实测所见 2026-11-26 版 | AI 特征、疑似 AI、人工特征分开列。每段占比和片段 AIGC 值另列。 | 可见文本中的明确标签与百分数按分项提取。只有图例、画布或颜色时人工核图，不把“疑似 AI 占比”再当作 AI 总值。 |
 | [Isgen](https://isgen.ai/plagiarism-checker) 中文结果面板 | 人工智能扫描显示整篇概率。抄袭检查器显示与在线来源的匹配，另有匹配词数。 | 只识别对应标题、读数及相邻说明都在的已知中文形式。跳过常见进度、未分析和示例状态。结果须再对原图核实。词数和可见高亮数不能代替百分比。 |
 | 朱雀 [作者公开展示的两份 PDF](https://www.edony.ink/big-differences-between-aigc-and-human-writing/) | 此例中“嗅探到AI浓度”、片段占全文比例、片段 AIGC 值是三种不同数字。正文为黑字，分数和编号在标题行。 | 两份均无文本层。可用 [Windows 本地 OCR](review.md) 加人工对照。核对片段编号和跨页起止，红色数字不是红色正文。 |

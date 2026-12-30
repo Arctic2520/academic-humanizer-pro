@@ -13,7 +13,7 @@ import zipfile
 import draft_match
 import manuscript
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 TEXT = {".txt", ".md", ".markdown", ".docx"}
 LOCAL_ONLY = {"混合格式", "校对或分页标记"}
 MAX_CHARS = 400_000
@@ -28,7 +28,10 @@ PATTERNS = (
     (r"^就[^，。；]{1,14}而言[，,]", "按对象分项"),
     (r"^(?:首先|其次|再次|最后|此外|与此同时)[，,]", "连续枚举"),
     (r"(?:具有|具有着).{0,12}(?:意义|价值|作用)[。！]?$", "以笼统评价收尾"),
-    (r"为[^。；]{1,20}提供了?[^。；]{0,12}(?:基础|依据|保障|参考|支持|支撑)[。！]?$", "以泛化贡献收尾"),
+    (
+        r"为[^。；]{1,20}提供了?[^。；]{0,12}(?:基础|依据|保障|参考|支持|支撑)[。！]?$",
+        "以泛化贡献收尾",
+    ),
 )
 
 
@@ -97,6 +100,35 @@ def bands(part):
     return ranges if cursor == len(part.text) else []
 
 
+def numbered_sections(headers, parts):
+    """Use the surrounding paper structure, not a domain word list alone."""
+    if len(headers) < 2:
+        return False
+    if any(
+        re.search(r"引言|背景|文献|方法|材料|结果|讨论|结论|研究设计|问题的提出|研究对象", p.text)
+        for p in headers
+    ):
+        return True
+    # A short ordered list, even with explanations, is not sufficient evidence.
+    if not 3 <= len(headers) <= 10:
+        return False
+    order = [p.text.strip().split("、", 1)[0] for p in headers]
+    if order != list("一二三四五六七八九十"[: len(headers)]):
+        return False
+    abstract = keywords = False
+    for part in parts:
+        if part is headers[0]:
+            break
+        if part.skip in {"文档元数据", "代码或公式块", "文献及后文"}:
+            continue
+        line = part.text.strip()
+        if ABSTRACT.match(line):
+            abstract = True
+        if abstract and re.match(r"^关键词[：:\s]", line):
+            keywords = True
+    return abstract and keywords
+
+
 def paragraphs(raw, suffix, first_line="auto"):
     parts, tree = manuscript.load(raw, suffix)
     styles = word_styles(raw) if tree is not None else {}
@@ -109,14 +141,24 @@ def paragraphs(raw, suffix, first_line="auto"):
         inferred = (
             len(parts) >= 3
             and not parts[1].text.strip()
-            and (academic_title or re.fullmatch(r"[\u3400-\u9fffA-Za-z0-9（）()、· \-—]{4,40}", first))
+            and (
+                academic_title
+                or (
+                    not SECTION.fullmatch(first)
+                    and re.fullmatch(r"[\u3400-\u9fffA-Za-z0-9（）()、· \-—]{4,40}", first)
+                )
+            )
             and any(len(part.text.strip()) >= 14 and not part.skip for part in parts[2:])
         )
         if first_line == "title" or (first_line == "auto" and inferred):
             parts[0].skip = "推定首行标题" if first_line == "auto" else "指定首行标题"
     if suffix in {".md", ".markdown"} and parts and parts[0].text.strip() == "---":
         closing = next(
-            (index for index, part in enumerate(parts[1:], 1) if part.text.strip() in {"---", "..."}),
+            (
+                index
+                for index, part in enumerate(parts[1:], 1)
+                if part.text.strip() in {"---", "..."}
+            ),
             None,
         )
         if closing:
@@ -137,10 +179,7 @@ def paragraphs(raw, suffix, first_line="auto"):
             following = next((p for p in parts[i + 1 : i + 4] if p.text.strip()), None)
             if following and not following.skip and len(following.text.strip()) >= 24:
                 headers.append(part)
-        if len(headers) >= 2 and any(
-            re.search(r"引言|背景|文献|方法|材料|结果|讨论|结论|研究设计|问题的提出|研究对象", p.text)
-            for p in headers
-        ):
+        if numbered_sections(headers, parts):
             for header in headers:
                 header.skip = "标题、题注或结构行"
     rows = []
@@ -242,7 +281,9 @@ def inputs(source, paths, options):
         engine_sha256=revision(),
         name=source.name,
         sha256=digest(raw),
-        sources=[{key: value for key, value in item.items() if key != "rows"} for item in references],
+        sources=[
+            {key: value for key, value in item.items() if key != "rows"} for item in references
+        ],
         options=options,
     )
     signature = digest(json.dumps(meta, ensure_ascii=False, sort_keys=True).encode("utf-8"))
@@ -258,27 +299,80 @@ def inputs(source, paths, options):
     )
 
 
+CALLBACK = re.compile(r"回到(?:开头|引言|前文|上文|前面|上述)的?(?:假设|例子|例证|案例|情形|情境)")
+EXAMPLE = re.compile(
+    r"例如|举例|示例|比如|假[定设]|算例|案例|构造|设有|以.{1,22}为例|一[名位户家].{1,13}(?:在|从|分|有|到|前)"
+)
+
+
+def grounding_checks(text, section, example_id):
+    """Prompt for an evidence check. Never turn a cue into a finding about authorship."""
+    notes = []
+    if CALLBACK.search(text):
+        if example_id is None:
+            notes.append("回指待核。前文未识别到所说的例子或假设，确认是否删掉了前提，勿补造例子。")
+        else:
+            notes.append(
+                f"再次举例。先回看第 {example_id} 段等可能的出处，确认对象、条件一致且后文补充了推论。"
+            )
+    if (
+        re.search(r"存量|期末|年末", text)
+        and re.search(r"净增|增量|新投产|新增", text)
+        and re.search(r"份额|占比|比重|分母|占到", text)
+    ):
+        notes.append("分母核对。标明期末总量和期间净变化，各自对齐分子与时点。若已写清，保留原句。")
+    if (
+        re.search(r"达标|合格|入选|通过", text)
+        and re.search(r"前测|后测|两次|前后", text)
+        and re.search(r"新增|转为|新达标|净增|配对|名单", text)
+    ):
+        notes.append(
+            "名单变化。核实是否有逐人配对，区分净增与新进入的人数，只有汇总时说明可确定的范围。"
+        )
+    if re.search(r"平均|均值|均数", text) and re.search(r"逾期|超时|迟到|超标|按时", text):
+        notes.append("均值与达标情况分开核对。写清平均对象、判定边界及哪些对象承担了变化。")
+    if re.search(r"峰值|阈值|越阈|检出", text) and re.search(r"脉冲|采样|窗口", text):
+        if ABSTRACT.match(text) or re.search(r"边界|适用|选择|讨论", section):
+            notes.append("判定条件。区分输出存在与实际触发，核对输入假设、窗口、阈值和等号归属。")
+    if re.search(r"覆盖率|覆盖范围|可达", text) and re.search(
+        r"严格小于|计入覆盖|等于上限|距离上限", text
+    ):
+        notes.append("覆盖口径。检查按点还是按户计数，以及距离恰等于界限时是否纳入。")
+    return notes
+
+
 def style_checks(rows):
     recurring = defaultdict(list)
+    accounting = defaultdict(list)
     hits = []
     method_divisions = []
     title = next((r["text"] for r in rows if not r["included"] and r["id"] == 1), "")
+    example_id = opening_example_id = None
+    body_index = 0
     for row in rows:
         if not row["included"]:
             continue
         number, text = row["id"], row["text"]
         prose = draft_match.QUOTED.sub(" ", text).strip()
         checks = manuscript.signals(prose)
+        anchor = opening_example_id if re.search(r"回到(?:开头|引言)", prose) else example_id
+        for cue in grounding_checks(prose, row["section"], anchor):
+            if cue.startswith(("再次举例", "回指待核")):
+                checks.append(cue)
+            else:
+                accounting[cue].append(number)
+        if not ABSTRACT.match(prose):
+            body_index += 1
+            if EXAMPLE.search(prose):
+                example_id = number
+                if body_index <= 2 or re.search(r"引言|问题的提出", row["section"]):
+                    opening_example_id = number
         if (
             ABSTRACT.match(prose)
             and re.search(r"如何|何以|能否|是否|[？?]", title)
             and re.search(r"[？?]", re.split(r"[。！]", prose, maxsplit=1)[0])
         ):
             checks.append("标题已提问，摘要开头也在提问。若问题相同，可直接报告对象、条件与发现。")
-        if re.search(
-            r"回到(?:开头|引言|前文|上文|前面|上述)的?(?:假设|例子|例证|案例|情形|情境)", prose
-        ):
-            checks.append("再次举例。若只重述前文，可改写本例能排除或仍不能判断的解释。")
         if (
             re.search(r"讨论|结论|结语|小结", row["section"])
             and len(
@@ -349,13 +443,27 @@ def style_checks(rows):
                     signals=list(dict.fromkeys(checks)),
                 )
             )
+    for cue, ids in accounting.items():
+        hint = next((hit for hit in hits if hit["paragraph"] == ids[0]), None)
+        if hint is None:
+            hint = dict(paragraph=ids[0], scope="style", method="wording", signals=[])
+            hits.append(hint)
+        related = "、".join(map(str, ids[1:9]))
+        suffix = "等" if len(ids) > 9 else ""
+        hint["signals"].append(cue + (f" 对照第 {related} 段{suffix}。" if related else ""))
     seen = set()
     for (method, label), numbers in recurring.items():
         if len(numbers) < 3 or tuple(numbers) in seen:
             continue
         seen.add(tuple(numbers))
         hits.append(
-            dict(paragraph=numbers[0], paragraphs=numbers, method=method, scope="style", pattern=label)
+            dict(
+                paragraph=numbers[0],
+                paragraphs=numbers,
+                method=method,
+                scope="style",
+                pattern=label,
+            )
         )
     return hits
 
@@ -443,7 +551,9 @@ def local_segments(part, edit, terms):
     if updated == part.text:
         raise ValueError(f"第 {number} 段没有实质变化")
     note = manuscript.validate(part.text, updated, terms)
-    return intervals, dict(id=number, before=part.text, after=updated, reason=edit["reason"], note=note)
+    return intervals, dict(
+        id=number, before=part.text, after=updated, reason=edit["reason"], note=note
+    )
 
 
 def prepare_edits(case, plan):
@@ -478,16 +588,28 @@ def numeric_contexts(text):
     clean = draft_match.CITATION.sub(" ", text)
     groups = []
     for match in re.finditer(r"\d+(?:\.\d+)?", clean):
-        prefix = re.split(r"[\d。；，,：:！？、\n]", clean[max(0, match.start() - 22) : match.start()])[
-            -1
-        ]
+        prefix = re.split(
+            r"[\d。；，,：:！？、\n]", clean[max(0, match.start() - 22) : match.start()]
+        )[-1]
         prefix = re.sub(r"^(?:而|其中|相比之下|分别|仅有|有|共|为)", "", prefix.strip())
         grams = set()
         for phrase in re.findall(r"[\u3400-\u9fff]{2,}", prefix):
             grams.update(phrase[pos : pos + 2] for pos in range(len(phrase) - 1))
         groups.append(
             grams
-            - {"结果", "记录", "共有", "使用", "仍有", "测得", "达到", "统计", "数量", "分别", "平均"}
+            - {
+                "结果",
+                "记录",
+                "共有",
+                "使用",
+                "仍有",
+                "测得",
+                "达到",
+                "统计",
+                "数量",
+                "分别",
+                "平均",
+            }
         )
     return groups
 
@@ -520,7 +642,9 @@ def review(case, plan=None):
     for change in changes:
         if any(ord(char) < 32 and char != "\t" for char in change["after"]):
             raise ValueError("修改含控制字符，请核对原文和计划")
-        if draft_match.QUOTED.findall(change["before"]) != draft_match.QUOTED.findall(change["after"]):
+        if draft_match.QUOTED.findall(change["before"]) != draft_match.QUOTED.findall(
+            change["after"]
+        ):
             raise ValueError("引语或题名发生变化，请保留原话")
         if exchanged_values(change["before"], change["after"]):
             raise ValueError(f"第 {change['id']} 段的数值对应对象疑似对调，请核实后再改")
@@ -557,7 +681,26 @@ def review(case, plan=None):
     ]:
         raise ValueError("改稿改变了可比段落范围，请核对标题、标记及正文结构")
     after = analyze(checked, case)
-    data.update(changes=changes, after=after, revised_sha256=digest(revised))
+    edited = {change["id"] for change in changes if change["before"] != change["after"]}
+    kept = [r["id"] for r in checked if r["included"] and r["id"] not in edited]
+    reminders = []
+    if len(edited) >= 3 and not kept:
+        reminders.append(
+            "全部纳入段落都有改动。回看清楚的定义、引文和推导，撤回只有换词、没有实质理由的改动。"
+        )
+    earliest = min(edited, default=float("inf"))
+    for row in checked:
+        if row["included"] and CALLBACK.search(draft_match.QUOTED.sub(" ", row["text"])):
+            if row["id"] >= earliest:
+                reminders.append(
+                    f"第 {row['id']} 段回指前文。连读两处，确认例子仍在，人物、条件和结论一致。"
+                )
+    data.update(
+        changes=changes,
+        after=after,
+        revised_sha256=digest(revised),
+        edit_scope=dict(changed=sorted(edited), retained=kept, reminders=reminders),
+    )
     return data, revised
 
 
@@ -622,7 +765,9 @@ def run(args):
         if step not in data:
             continue
         report = data[step]
-        print(f"{label} · 纳入 {report['coverage']['included']} 段，{len(report['notes'])} 条范围提示")
+        print(
+            f"{label} · 纳入 {report['coverage']['included']} 段，{len(report['notes'])} 条范围提示"
+        )
         for key, name in [("internal", "文内后出现"), ("sources", "与指定资料")]:
             metric = report["metrics"].get(key)
             if metric:
@@ -642,7 +787,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("command", choices=("check", "apply"))
     parser.add_argument("manuscript", type=Path)
-    parser.add_argument("--source", action="append", default=[], type=Path, help="指定比对资料，可重复")
+    parser.add_argument(
+        "--source", action="append", default=[], type=Path, help="指定比对资料，可重复"
+    )
     parser.add_argument("--mode", choices=("both", "style", "repetition"), default="both")
     parser.add_argument("--window", type=int, default=13)
     parser.add_argument(

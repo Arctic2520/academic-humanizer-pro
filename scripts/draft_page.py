@@ -93,6 +93,10 @@ def location(row):
 
 
 def advice(item):
+    if item.get("reordered_values"):
+        return "数值相同但出现顺序改变。把每个条件、对象、数值和单位一一对齐。若结果对调，保留两组事实，可改写成直接对照。"
+    if item.get("partial_number"):
+        return "重合边界位于数字内部。查看两处完整数值、单位和句意，不可按高亮边界删改。"
     if item.get("verify_facts"):
         return "先核对数字、方向或限定词的差别。若为不同组别、条件或相反结论，应保留差异。"
     if item["context"] in {"原话或题名", "涉及引语或题名"}:
@@ -100,12 +104,12 @@ def advice(item):
     if item["context"] == "保护术语":
         return "保留规范术语。核实相邻文字是否确实重复。"
     if item["method"] == "topic":
-        return (
-            "相邻两句可能在回答同一个问题。请核实有没有新的信息、范围差别或相反结论，再决定是否合并。"
-        )
+        return "相邻两句可能在回答同一个问题。请核实有没有新的信息、范围差别或相反结论，再决定是否合并。"
     if item["scope"] == "internal":
         if item.get("cross_section"):
-            return "检查两处是否分别承担概括、报告或解释的任务。相同事实可以保留，避免重复整段推理。"
+            return (
+                "检查两处是否分别承担概括、报告或解释的任务。相同事实可以保留，避免重复整段推理。"
+            )
         return "比较两处各自新增的信息。优先保留证据最完整的一处，核对其他位置的条件与例外。"
     if item["context"] == "本句有引注线索":
         return "核对引注指向。逐字引用需标明原话，转述须保留来源，按研究问题重新组织。"
@@ -187,7 +191,22 @@ def render(data):
     result.append(
         '</header><div class="metrics">' + "".join(metric(data, key) for key in checks) + "</div>"
     )
-    result.append('<p class="notice">本页不计算 AI 率或数据库查重率。直接引语和必要术语可以保留。</p>')
+    result.append(
+        '<p class="notice">本页不计算 AI 率或数据库查重率。直接引语和必要术语可以保留。</p>'
+    )
+    if changed and "edit_scope" in data:
+        scope = data["edit_scope"]
+        result.append(
+            f"<details><summary>改动范围　·　修改 {len(scope['changed'])} 段，原样保留 {len(scope['retained'])} 段</summary>"
+        )
+        for caption, key in (("修改", "changed"), ("原样保留", "retained")):
+            if scope[key]:
+                result.append(
+                    f"<p>{caption}的正文段号　{escape('、'.join(map(str, scope[key])))}</p>"
+                )
+        result.append("<p>按正文实际变化计数。未改动不等于已核实，仍需检查上下文。</p></details>")
+        for item in scope["reminders"]:
+            result.append(f'<p class="notice">{escape(item)}</p>')
     coverage = before["coverage"]
     result.append(
         f"<details><summary>检查范围与口径　·　纳入 {coverage['included']} 段，其中 {coverage['local_only']} 段仅限局部修改</summary>"
@@ -195,7 +214,9 @@ def render(data):
     if coverage["excluded"]:
         result.append(
             "<p>未纳入　"
-            + "　".join(f"{escape(label)} {count} 段" for label, count in coverage["excluded"].items())
+            + "　".join(
+                f"{escape(label)} {count} 段" for label, count in coverage["excluded"].items()
+            )
             + "</p>"
         )
     if "internal" in checks:
@@ -226,7 +247,9 @@ def render(data):
         original = {row["id"]: row for row in before["paragraphs"]}
         result.append('<section class="edits">')
         for item in data["changes"]:
-            result.append(f'<article><div class="meta"><b>{location(original[item["id"]])}</b></div>')
+            result.append(
+                f'<article><div class="meta"><b>{location(original[item["id"]])}</b></div>'
+            )
             result.append(pair(item["before"], item["after"], "原稿", "改稿"))
             result.append(f"<footer>{escape(item['reason'])}</footer>")
             if item["note"]:
@@ -241,7 +264,9 @@ def render(data):
             group = [item for item in data[step]["findings"] if item["scope"] == key]
             result.append(f'<section class="{step} {key}"><h2>{heading} · {LABELS[key]}</h2>')
             if not group:
-                result.append('<p class="muted">当前范围未列出候选。仍需检查论点、引文和同义复述。</p>')
+                result.append(
+                    '<p class="muted">当前范围未列出候选。仍需检查论点、引文和同义复述。</p>'
+                )
             result.extend(finding(item, rows) for item in group)
             result.append("</section>")
     result.append(
